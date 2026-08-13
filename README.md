@@ -43,9 +43,10 @@ COGNODB_PASSWORD=your-cognodb-password
 
 NEXT_PUBLIC_API_URL=http://localhost:3000/api
 
+```
 ## Getting Started
 
-### Install dependencies
+## Install dependencies
 
 ```bash
 npm install
