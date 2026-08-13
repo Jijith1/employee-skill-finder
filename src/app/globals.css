@@ -48,9 +48,31 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
 }
 
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--muted);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--primary);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--secondary);
+}
+
 * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--primary) var(--muted);
   border-color: var(--border);
 }
+
+
 
 body {
   background: var(--background);

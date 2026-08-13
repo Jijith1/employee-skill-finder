@@ -6,7 +6,12 @@ export async function POST(request, { params }) {
   try {
     const { id } = await params;
     const projectId = String(id || "").trim();
-    const { employeeId } = await request.json();
+
+    const body = await request.json();
+
+    const employeeId = String(
+      body?.employeeId || ""
+    ).trim();
 
     if (!projectId) {
       return Response.json(
@@ -43,7 +48,7 @@ export async function POST(request, { params }) {
       `,
       {
         projectId,
-        employeeId: String(employeeId),
+        employeeId,
       }
     );
 
@@ -51,7 +56,8 @@ export async function POST(request, { params }) {
       return Response.json(
         {
           success: false,
-          message: "Project or employee not found",
+          message:
+            "Project or employee not found",
         },
         { status: 404 }
       );
@@ -61,18 +67,30 @@ export async function POST(request, { params }) {
 
     return Response.json({
       success: true,
-      message: "Employee assigned successfully",
+      message:
+        "Employee assigned successfully",
       employee: {
-        id: record.get("employeeId"),
-        name: record.get("employeeName"),
+        id: String(
+          record.get("employeeId") || ""
+        ),
+        name: String(
+          record.get("employeeName") || ""
+        ),
       },
       project: {
-        id: record.get("projectId"),
-        name: record.get("projectName"),
+        id: String(
+          record.get("projectId") || ""
+        ),
+        name: String(
+          record.get("projectName") || ""
+        ),
       },
     });
   } catch (error) {
-    console.error("ASSIGN ERROR:", error);
+    console.error(
+      "ASSIGN ERROR:",
+      error
+    );
 
     return Response.json(
       {
@@ -88,19 +106,31 @@ export async function POST(request, { params }) {
   }
 }
 
-export async function DELETE(request, { params }) {
+export async function DELETE(
+  request,
+  { params }
+) {
   const session = driver.session();
 
   try {
     const { id } = await params;
-    const projectId = String(id || "").trim();
-    const { employeeId } = await request.json();
+    const projectId = String(
+      id || ""
+    ).trim();
+
+    const body =
+      await request.json();
+
+    const employeeId = String(
+      body?.employeeId || ""
+    ).trim();
 
     if (!projectId) {
       return Response.json(
         {
           success: false,
-          message: "Project ID is required",
+          message:
+            "Project ID is required",
         },
         { status: 400 }
       );
@@ -110,7 +140,8 @@ export async function DELETE(request, { params }) {
       return Response.json(
         {
           success: false,
-          message: "Employee ID is required",
+          message:
+            "Employee ID is required",
         },
         { status: 400 }
       );
@@ -118,7 +149,8 @@ export async function DELETE(request, { params }) {
 
     const result = await session.run(
       `
-      MATCH (e:Employee {id: $employeeId})
+      MATCH
+        (e:Employee {id: $employeeId})
         -[r:ASSIGNED_TO]->
         (p:Project {id: $projectId})
 
@@ -128,7 +160,7 @@ export async function DELETE(request, { params }) {
       `,
       {
         projectId,
-        employeeId: String(employeeId),
+        employeeId,
       }
     );
 
@@ -141,7 +173,8 @@ export async function DELETE(request, { params }) {
       return Response.json(
         {
           success: false,
-          message: "Assignment not found",
+          message:
+            "Assignment not found",
         },
         { status: 404 }
       );
@@ -149,7 +182,8 @@ export async function DELETE(request, { params }) {
 
     return Response.json({
       success: true,
-      message: "Employee removed from project",
+      message:
+        "Employee removed from project",
     });
   } catch (error) {
     console.error(

@@ -1,6 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import api from "@/lib/axios";
 
 const normalizeSkills = (skills) => {
@@ -34,16 +38,21 @@ const normalizeProject = (project) => ({
 });
 
 const normalizeMatch = (match) => ({
-  ...match,
   id: String(match?.id || ""),
-  assigned: match?.assigned === true,
+  name: String(match?.name || "").trim(),
   skills: normalizeSkills(match?.skills),
-  matchedSkills: normalizeSkills(match?.matchedSkills),
-  missingSkills: normalizeSkills(match?.missingSkills),
-  percentage: Number(match?.percentage) || 0,
+  matchedSkills: normalizeSkills(
+    match?.matchedSkills
+  ),
+  missingSkills: normalizeSkills(
+    match?.missingSkills
+  ),
+  matchPercentage:
+    Number(match?.matchPercentage) || 0,
+  assigned: match?.assigned === true,
 });
 
-const getErrorMessage = (error, fallback) =>
+const getError = (error, fallback) =>
   error?.response?.data?.message ||
   error?.message ||
   fallback;
@@ -51,8 +60,11 @@ const getErrorMessage = (error, fallback) =>
 export default function useProjects() {
   const [projects, setProjects] = useState([]);
   const [matches, setMatches] = useState([]);
+  const [matchesProjectId, setMatchesProjectId] =
+    useState("");
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMore, setLoadingMore] =
+    useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState("");
 
@@ -72,15 +84,17 @@ export default function useProjects() {
         );
       }
 
-      const loadedProjects = (data.projects || [])
-        .map(normalizeProject)
-        .filter((project) => project.id);
+      const loaded = Array.isArray(data.projects)
+        ? data.projects
+            .map(normalizeProject)
+            .filter((project) => project.id)
+        : [];
 
-      setProjects(loadedProjects);
+      setProjects(loaded);
       setHasMore(data.hasMore === true);
     } catch (error) {
       setError(
-        getErrorMessage(
+        getError(
           error,
           "Failed to fetch projects"
         )
@@ -91,13 +105,7 @@ export default function useProjects() {
   }, []);
 
   const loadMoreProjects = useCallback(async () => {
-    if (
-      loading ||
-      loadingMore ||
-      !hasMore
-    ) {
-      return;
-    }
+    if (loadingMore || !hasMore) return;
 
     try {
       setLoadingMore(true);
@@ -116,35 +124,38 @@ export default function useProjects() {
         );
       }
 
-      const newProjects = (data.projects || [])
-        .map(normalizeProject)
-        .filter((project) => project.id);
+      const incoming = Array.isArray(
+        data.projects
+      )
+        ? data.projects
+            .map(normalizeProject)
+            .filter((project) => project.id)
+        : [];
 
-      setProjects((prev) => {
-        const existingIds = new Set(
-          prev.map((project) =>
-            String(project.id)
-          )
-        );
+      setProjects((current) => {
+        const map = new Map();
 
-        const uniqueProjects =
-          newProjects.filter(
-            (project) =>
-              !existingIds.has(
-                String(project.id)
-              )
+        current.forEach((project) => {
+          map.set(
+            String(project.id),
+            project
           );
+        });
 
-        return [
-          ...prev,
-          ...uniqueProjects,
-        ];
+        incoming.forEach((project) => {
+          map.set(
+            String(project.id),
+            project
+          );
+        });
+
+        return Array.from(map.values());
       });
 
       setHasMore(data.hasMore === true);
     } catch (error) {
       setError(
-        getErrorMessage(
+        getError(
           error,
           "Failed to load more projects"
         )
@@ -154,346 +165,320 @@ export default function useProjects() {
     }
   }, [
     projects.length,
-    loading,
     loadingMore,
     hasMore,
   ]);
 
-  const addProject = useCallback(
-    async (project) => {
-      try {
-        setError("");
+const addProject = useCallback(
+  async (project) => {
+    try {
+      setError("");
 
-        const name = String(
-          project?.name || ""
-        ).trim();
+      const name = String(
+        project?.name || ""
+      ).trim();
 
-        const skills = normalizeSkills(
-          project?.skills
+      const skills = normalizeSkills(
+        project?.skills
+      );
+
+      if (!name) {
+        return {
+          success: false,
+          message: "Project name is required",
+        };
+      }
+
+      if (!skills.length) {
+        return {
+          success: false,
+          message:
+            "At least one skill is required",
+        };
+      }
+
+      const { data } = await api.post(
+        "/projects",
+        {
+          name,
+          skills,
+        }
+      );
+
+      if (
+        !data?.success ||
+        !data?.project
+      ) {
+        throw new Error(
+          data?.message ||
+            "Failed to add project"
         );
+      }
 
-        if (!name) {
-          const message =
-            "Project name is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        if (!skills.length) {
-          const message =
-            "At least one skill is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        const { data } = await api.post(
-          "/projects",
-          {
-            name,
-            skills,
-          }
-        );
-
-        if (
-          !data?.success ||
-          !data?.project
-        ) {
-          throw new Error(
-            data?.message ||
-              "Failed to add project"
-          );
-        }
-
-        const newProject =
-          normalizeProject(data.project);
-
-        setProjects((prev) => {
-          const withoutDuplicate =
-            prev.filter(
-              (item) =>
-                String(item.id) !==
-                String(newProject.id)
-            );
-
-          return [
-            newProject,
-            ...withoutDuplicate,
-          ];
+      const newProject =
+        normalizeProject({
+          ...data.project,
+          name,
+          skills,
         });
 
-        setHasMore(true);
+      setProjects((current) => [
+        newProject,
+        ...current.filter(
+          (item) =>
+            String(item.id) !==
+            String(newProject.id)
+        ),
+      ]);
 
-        return {
-          success: true,
-          project: newProject,
-        };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
-            "Failed to add project"
-          );
+      return {
+        success: true,
+        project: newProject,
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to add project"
+      );
 
-        setError(message);
+      setError(message);
 
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
+
+const updateProject = useCallback(
+  async (id, project) => {
+    try {
+      setError("");
+
+      const projectId = String(
+        id || ""
+      ).trim();
+
+      const name = String(
+        project?.name || ""
+      ).trim();
+
+      const skills = normalizeSkills(
+        project?.skills
+      );
+
+      if (!projectId) {
         return {
           success: false,
-          message,
+          message:
+            "Project ID is required",
         };
       }
-    },
-    []
-  );
 
-  const updateProject = useCallback(
-    async (id, project) => {
-      try {
-        setError("");
-
-        const projectId = String(
-          id || ""
-        ).trim();
-
-        const name = String(
-          project?.name || ""
-        ).trim();
-
-        const skills = normalizeSkills(
-          project?.skills
-        );
-
-        if (!projectId) {
-          const message =
-            "Project ID is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        if (!name) {
-          const message =
-            "Project name is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        if (!skills.length) {
-          const message =
-            "At least one skill is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        const { data } = await api.put(
-          `/projects/${projectId}`,
-          {
-            name,
-            skills,
-          }
-        );
-
-        if (
-          !data?.success ||
-          !data?.project
-        ) {
-          throw new Error(
-            data?.message ||
-              "Failed to update project"
-          );
-        }
-
-        const updatedProject =
-          normalizeProject(data.project);
-
-        setProjects((prev) =>
-          prev.map((item) =>
-            String(item.id) === projectId
-              ? updatedProject
-              : item
-          )
-        );
-
+      if (!name) {
         return {
-          success: true,
-          project: updatedProject,
+          success: false,
+          message:
+            "Project name is required",
         };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
+      }
+
+      if (!skills.length) {
+        return {
+          success: false,
+          message:
+            "At least one skill is required",
+        };
+      }
+
+      const { data } = await api.put(
+        `/projects/${projectId}`,
+        {
+          name,
+          skills,
+        }
+      );
+
+      if (
+        !data?.success ||
+        !data?.project
+      ) {
+        throw new Error(
+          data?.message ||
             "Failed to update project"
-          );
+        );
+      }
 
-        setError(message);
+      const updatedProject =
+        normalizeProject({
+          ...data.project,
+          id: projectId,
+          name,
+          skills,
+        });
 
+      setProjects((current) =>
+        current.map((item) =>
+          String(item.id) === projectId
+            ? updatedProject
+            : item
+        )
+      );
+
+      return {
+        success: true,
+        project: updatedProject,
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to update project"
+      );
+
+      setError(message);
+
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
+const deleteProject = useCallback(
+  async (id) => {
+    try {
+      setError("");
+
+      const projectId = String(
+        id || ""
+      ).trim();
+
+      if (!projectId) {
         return {
           success: false,
-          message,
+          message:
+            "Project ID is required",
         };
       }
-    },
-    []
-  );
 
-  const deleteProject = useCallback(
-    async (id) => {
-      try {
-        setError("");
+      const { data } = await api.delete(
+        `/projects/${projectId}`
+      );
 
-        const projectId = String(
-          id || ""
-        ).trim();
-
-        if (!projectId) {
-          const message =
-            "Project ID is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        const { data } = await api.delete(
-          `/projects/${projectId}`
-        );
-
-        if (!data?.success) {
-          throw new Error(
-            data?.message ||
-              "Failed to delete project"
-          );
-        }
-
-        setProjects((prev) =>
-          prev.filter(
-            (project) =>
-              String(project.id) !==
-              projectId
-          )
-        );
-
-        setMatches([]);
-
-        return {
-          success: true,
-          message:
-            data.message ||
-            "Project deleted",
-        };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
+      if (!data?.success) {
+        throw new Error(
+          data?.message ||
             "Failed to delete project"
-          );
-
-        setError(message);
-
-        return {
-          success: false,
-          message,
-        };
-      }
-    },
-    []
-  );
-
-  const clearAllProjects = useCallback(
-    async () => {
-      try {
-        setError("");
-
-        const { data } = await api.delete(
-          "/projects"
         );
-
-        if (!data?.success) {
-          throw new Error(
-            data?.message ||
-              "Failed to clear projects"
-          );
-        }
-
-        setProjects([]);
-        setMatches([]);
-        setHasMore(false);
-
-        return {
-          success: true,
-          message:
-            data.message ||
-            "All projects cleared",
-        };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
-            "Failed to clear projects"
-          );
-
-        setError(message);
-
-        return {
-          success: false,
-          message,
-        };
       }
-    },
-    []
-  );
+
+      setProjects((current) =>
+        current.filter(
+          (project) =>
+            String(project.id) !==
+            projectId
+        )
+      );
+
+      setMatches([]);
+      setMatchesProjectId("");
+
+      return {
+        success: true,
+        message:
+          data.message ||
+          "Project deleted",
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to delete project"
+      );
+
+      setError(message);
+
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
+
+const clearAllProjects = useCallback(
+  async () => {
+    try {
+      setError("");
+
+      const { data } = await api.delete(
+        "/projects"
+      );
+
+      if (!data?.success) {
+        throw new Error(
+          data?.message ||
+            "Failed to clear projects"
+        );
+      }
+
+      setProjects([]);
+      setMatches([]);
+      setMatchesProjectId("");
+      setHasMore(false);
+
+      return {
+        success: true,
+        message:
+          data.message ||
+          "All projects cleared",
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to clear projects"
+      );
+
+      setError(message);
+
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
 
   const getMatches = useCallback(
-    async (id) => {
+    async (projectId) => {
       try {
         setError("");
 
-        const projectId = String(
-          id || ""
+        const cleanId = String(
+          projectId || ""
         ).trim();
 
-        if (!projectId) {
-          const message =
-            "Project ID is required";
-
-          setError(message);
+        if (!cleanId) {
           setMatches([]);
+          setMatchesProjectId("");
 
           return {
             success: false,
-            message,
+            message:
+              "Project ID is required",
             matches: [],
           };
         }
 
+        setMatches([]);
+        setMatchesProjectId(cleanId);
+
         const { data } = await api.get(
-          `/projects/${projectId}/matches`
+          `/projects/${cleanId}/matches`
         );
 
         if (!data?.success) {
@@ -510,25 +495,31 @@ export default function useProjects() {
               )
             : [];
 
+        setMatchesProjectId(cleanId);
         setMatches(loadedMatches);
 
         return {
           success: true,
+          projectId: cleanId,
           matches: loadedMatches,
         };
       } catch (error) {
-        const message =
-          getErrorMessage(
+        setError(
+          getError(
             error,
             "Failed to find matches"
-          );
+          )
+        );
 
-        setError(message);
         setMatches([]);
+        setMatchesProjectId("");
 
         return {
           success: false,
-          message,
+          message: getError(
+            error,
+            "Failed to find matches"
+          ),
           matches: [],
         };
       }
@@ -536,177 +527,141 @@ export default function useProjects() {
     []
   );
 
-  const assignEmployee = useCallback(
-    async (
-      projectId,
-      employeeId
-    ) => {
-      try {
-        setError("");
+const assignEmployee = useCallback(
+  async (projectId, employeeId) => {
+    try {
+      setError("");
 
-        const normalizedProjectId =
-          String(projectId || "").trim();
+      const cleanProjectId = String(projectId || "").trim();
+      const cleanEmployeeId = String(employeeId || "").trim();
 
-        const normalizedEmployeeId =
-          String(employeeId || "").trim();
+      if (!cleanProjectId || !cleanEmployeeId) {
+        return {
+          success: false,
+          message: "Project and employee are required",
+        };
+      }
 
-        if (!normalizedProjectId) {
-          const message =
-            "Project ID is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
+      const { data } = await api.post(
+        `/projects/${cleanProjectId}/assign`,
+        {
+          employeeId: cleanEmployeeId,
         }
+      );
 
-        if (!normalizedEmployeeId) {
-          const message =
-            "Employee ID is required";
+      if (!data?.success) {
+        throw new Error(
+          data?.message || "Failed to assign employee"
+        );
+      }
 
-          setError(message);
+      setMatches((current) =>
+        current.map((employee) =>
+          String(employee.id) === cleanEmployeeId
+            ? {
+                ...employee,
+                assigned: true,
+              }
+            : employee
+        )
+      );
 
-          return {
-            success: false,
-            message,
-          };
-        }
+      return {
+        success: true,
+        message: data.message || "Employee assigned",
+        employee: data.employee,
+        project: data.project,
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to assign employee"
+      );
 
-        const { data } = await api.post(
-          `/projects/${normalizedProjectId}/assign`,
-          {
+      setError(message);
+
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
+
+const removeEmployee = useCallback(
+  async (projectId, employeeId) => {
+    try {
+      setError("");
+
+      const cleanProjectId =
+        String(projectId || "").trim();
+
+      const cleanEmployeeId =
+        String(employeeId || "").trim();
+
+      if (
+        !cleanProjectId ||
+        !cleanEmployeeId
+      ) {
+        return {
+          success: false,
+          message:
+            "Project and employee are required",
+        };
+      }
+
+      const { data } = await api.delete(
+        `/projects/${cleanProjectId}/assign`,
+        {
+          data: {
             employeeId:
-              normalizedEmployeeId,
-          }
-        );
-
-        if (!data?.success) {
-          throw new Error(
-            data?.message ||
-              "Failed to assign employee"
-          );
+              cleanEmployeeId,
+          },
         }
+      );
 
-        const matchResult =
-          await getMatches(
-            normalizedProjectId
-          );
-
-        return {
-          success: true,
-          message:
-            data.message ||
-            "Employee assigned",
-          employee: data.employee,
-          project: data.project,
-          matches:
-            matchResult.matches || [],
-        };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
-            "Failed to assign employee"
-          );
-
-        setError(message);
-
-        return {
-          success: false,
-          message,
-        };
-      }
-    },
-    [getMatches]
-  );
-
-  const removeEmployee = useCallback(
-    async (
-      projectId,
-      employeeId
-    ) => {
-      try {
-        setError("");
-
-        const normalizedProjectId =
-          String(projectId || "").trim();
-
-        const normalizedEmployeeId =
-          String(employeeId || "").trim();
-
-        if (!normalizedProjectId) {
-          const message =
-            "Project ID is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        if (!normalizedEmployeeId) {
-          const message =
-            "Employee ID is required";
-
-          setError(message);
-
-          return {
-            success: false,
-            message,
-          };
-        }
-
-        const { data } = await api.delete(
-          `/projects/${normalizedProjectId}/assign`,
-          {
-            data: {
-              employeeId:
-                normalizedEmployeeId,
-            },
-          }
-        );
-
-        if (!data?.success) {
-          throw new Error(
-            data?.message ||
-              "Failed to remove employee"
-          );
-        }
-
-        const matchResult =
-          await getMatches(
-            normalizedProjectId
-          );
-
-        return {
-          success: true,
-          message:
-            data.message ||
-            "Employee removed",
-          matches:
-            matchResult.matches || [],
-        };
-      } catch (error) {
-        const message =
-          getErrorMessage(
-            error,
+      if (!data?.success) {
+        throw new Error(
+          data?.message ||
             "Failed to remove employee"
-          );
-
-        setError(message);
-
-        return {
-          success: false,
-          message,
-        };
+        );
       }
-    },
-    [getMatches]
-  );
+
+      setMatches((current) =>
+        current.map((employee) =>
+          String(employee.id) ===
+          cleanEmployeeId
+            ? {
+                ...employee,
+                assigned: false,
+              }
+            : employee
+        )
+      );
+
+      return {
+        success: true,
+        message:
+          data.message ||
+          "Employee removed",
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        "Failed to remove employee"
+      );
+
+      setError(message);
+
+      return {
+        success: false,
+        message,
+      };
+    }
+  },
+  []
+);
 
   useEffect(() => {
     getProjects();
@@ -715,19 +670,17 @@ export default function useProjects() {
   return {
     projects,
     matches,
+    matchesProjectId,
     loading,
     loadingMore,
     hasMore,
     error,
-
     getProjects,
     loadMoreProjects,
-
     addProject,
     updateProject,
     deleteProject,
     clearAllProjects,
-
     getMatches,
     assignEmployee,
     removeEmployee,

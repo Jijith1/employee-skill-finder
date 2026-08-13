@@ -29,12 +29,99 @@ const normalizeProject = (record) => ({
   name: String(record.get("name") || "").trim(),
   skills: cleanSkillList(record.get("skills") || []),
 });
+export async function GET(
+  request,
+  { params }
+) {
+  const session = driver.session();
+
+  try {
+    const { id } = await params;
+
+    const projectId = String(
+      id || ""
+    ).trim();
+
+    if (!projectId) {
+      return Response.json(
+        {
+          success: false,
+          message: "Project ID is required",
+        },
+        { status: 400 }
+      );
+    }
+
+    const result =
+      await session.executeRead(
+        (tx) =>
+          tx.run(
+            `
+            MATCH
+              (p:Project {id: $id})
+
+            OPTIONAL MATCH
+              (p)-[:REQUIRES_SKILL]->(s:Skill)
+
+            RETURN
+              p.id AS id,
+              p.name AS name,
+              collect(DISTINCT s.name) AS skills
+            `,
+            {
+              id: projectId,
+            }
+          )
+      );
+
+    if (!result.records.length) {
+      return Response.json(
+        {
+          success: false,
+          message: "Project not found",
+        },
+        { status: 404 }
+      );
+    }
+
+    return Response.json({
+      success: true,
+      project: normalizeProject(
+        result.records[0]
+      ),
+    });
+  } catch (error) {
+    console.error(
+      "GET PROJECT ERROR:",
+      error
+    );
+
+    return Response.json(
+      {
+        success: false,
+        message:
+          error?.message ||
+          "Failed to fetch project",
+      },
+      { status: 500 }
+    );
+  } finally {
+    await session.close();
+  }
+}
+
+
+
+
+
+
 
 export async function PUT(request, { params }) {
   const session = driver.session();
 
   try {
     const { id } = await params;
+
     const projectId = String(id || "").trim();
 
     if (!projectId) {
@@ -50,7 +137,8 @@ export async function PUT(request, { params }) {
     const body = await request.json();
 
     const name = String(body?.name || "").trim();
-    const skills = cleanSkillList(body?.skills);
+
+    const incomingSkills = cleanSkillList(body?.skills);
 
     if (!name) {
       return Response.json(
@@ -62,7 +150,7 @@ export async function PUT(request, { params }) {
       );
     }
 
-    if (!skills.length) {
+    if (!incomingSkills.length) {
       return Response.json(
         {
           success: false,
@@ -73,7 +161,7 @@ export async function PUT(request, { params }) {
     }
 
     const result = await session.executeWrite(async (tx) => {
-      const existing = await tx.run(
+      const existingProject = await tx.run(
         `
         MATCH (p:Project {id: $id})
         RETURN p.id AS id
@@ -83,9 +171,11 @@ export async function PUT(request, { params }) {
         }
       );
 
-      if (!existing.records.length) {
+      if (!existingProject.records.length) {
         return null;
       }
+
+      const finalSkills = cleanSkillList(incomingSkills);
 
       await tx.run(
         `
@@ -101,11 +191,13 @@ export async function PUT(request, { params }) {
       await tx.run(
         `
         MATCH (p:Project {id: $id})
-        OPTIONAL MATCH (p)-[r:REQUIRES_SKILL]->()
+        OPTIONAL MATCH (p)-[r:REQUIRES_SKILL]->(s:Skill)
+        WHERE NOT toLower(s.name) IN [skill IN $skills | toLower(skill)]
         DELETE r
         `,
         {
           id: projectId,
+          skills: finalSkills,
         }
       );
 
@@ -113,23 +205,25 @@ export async function PUT(request, { params }) {
         `
         MATCH (p:Project {id: $id})
         UNWIND $skills AS skillName
+
         MERGE (s:Skill {name: skillName})
+
         MERGE (p)-[:REQUIRES_SKILL]->(s)
         `,
         {
           id: projectId,
-          skills,
+          skills: finalSkills,
         }
       );
 
       return tx.run(
         `
         MATCH (p:Project {id: $id})
-        OPTIONAL MATCH (p)-[:REQUIRES_SKILL]->(skill:Skill)
+        OPTIONAL MATCH (p)-[:REQUIRES_SKILL]->(s:Skill)
         RETURN
           p.id AS id,
           p.name AS name,
-          collect(DISTINCT skill.name) AS skills
+          collect(DISTINCT s.name) AS skills
         `,
         {
           id: projectId,
@@ -181,12 +275,19 @@ export async function PUT(request, { params }) {
   }
 }
 
-export async function DELETE(request, { params }) {
+
+export async function DELETE(
+  request,
+  { params }
+) {
   const session = driver.session();
 
   try {
     const { id } = await params;
-    const projectId = String(id || "").trim();
+
+    const projectId = String(
+      id || ""
+    ).trim();
 
     if (!projectId) {
       return Response.json(
@@ -198,18 +299,25 @@ export async function DELETE(request, { params }) {
       );
     }
 
-    const result = await session.executeWrite(async (tx) => {
-      return tx.run(
-        `
-        MATCH (p:Project {id: $id})
-        DETACH DELETE p
-        RETURN count(p) AS deleted
-        `,
-        {
-          id: projectId,
+    const result =
+      await session.executeWrite(
+        async (tx) => {
+          return tx.run(
+            `
+            MATCH
+              (p:Project {id: $id})
+
+            DETACH DELETE p
+
+            RETURN
+              count(p) AS deleted
+            `,
+            {
+              id: projectId,
+            }
+          );
         }
       );
-    });
 
     const deleted =
       result.records[0]
@@ -231,7 +339,10 @@ export async function DELETE(request, { params }) {
       message: "Project deleted",
     });
   } catch (error) {
-    console.error("DELETE PROJECT ERROR:", error);
+    console.error(
+      "DELETE PROJECT ERROR:",
+      error
+    );
 
     return Response.json(
       {

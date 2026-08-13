@@ -1,11 +1,12 @@
 "use client";
 
+import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Employees from "@/components/Employees";
-import Projects from "@/components/projects";
+import Projects from "@/components/Projects"
 
-export default function Home() {
+function HomeContent() {
   const searchParams = useSearchParams();
   const tab = searchParams.get("tab") || "employees";
 
@@ -17,5 +18,13 @@ export default function Home() {
         {tab === "projects" ? <Projects /> : <Employees />}
       </main>
     </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <Suspense fallback={null}>
+      <HomeContent />
+    </Suspense>
   );
 }

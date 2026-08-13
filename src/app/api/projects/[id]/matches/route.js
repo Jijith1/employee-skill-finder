@@ -19,15 +19,19 @@ export async function GET(request, { params }) {
 
     const result = await session.run(
       `
-      MATCH (p:Project {id: $id})
-      OPTIONAL MATCH (p)-[:REQUIRES_SKILL]->(required:Skill)
+      MATCH (p:Project {id: $projectId})
+
+      OPTIONAL MATCH
+        (p)-[:REQUIRES_SKILL]->(required:Skill)
 
       WITH
         p,
         collect(DISTINCT required) AS requiredSkills
 
       MATCH (e:Employee)
-      OPTIONAL MATCH (e)-[:HAS_SKILL]->(skill:Skill)
+
+      OPTIONAL MATCH
+        (e)-[:HAS_SKILL]->(skill:Skill)
 
       WITH
         p,
@@ -35,27 +39,35 @@ export async function GET(request, { params }) {
         e,
         collect(DISTINCT skill) AS employeeSkills
 
-      OPTIONAL MATCH (e)-[:ASSIGNED_TO]->(p)
+      OPTIONAL MATCH
+        (e)-[assignment:ASSIGNED_TO]->(assignedProject:Project)
 
       WITH
-        e,
         p,
+        e,
         requiredSkills,
         employeeSkills,
-        count(*) > 0 AS assigned
+
+        count(
+          CASE
+            WHEN assignedProject.id = p.id
+            THEN assignment
+          END
+        ) > 0 AS assigned
 
       WITH
         e,
-        p,
         requiredSkills,
         employeeSkills,
         assigned,
+
         [
           requiredSkill IN requiredSkills
           WHERE any(
             employeeSkill IN employeeSkills
             WHERE
               employeeSkill IS NOT NULL
+              AND requiredSkill IS NOT NULL
               AND toLower(employeeSkill.name) =
                   toLower(requiredSkill.name)
           )
@@ -63,13 +75,14 @@ export async function GET(request, { params }) {
 
       WITH
         e,
-        p,
         requiredSkills,
         employeeSkills,
         assigned,
         matchedSkills,
+
         CASE
-          WHEN size(requiredSkills) = 0 THEN 0
+          WHEN size(requiredSkills) = 0
+          THEN 0
           ELSE round(
             100.0 *
             size(matchedSkills) /
@@ -77,31 +90,38 @@ export async function GET(request, { params }) {
           )
         END AS matchPercentage
 
-      WHERE assigned = true OR matchPercentage > 0
+      WHERE
+        assigned = true
+        OR matchPercentage > 0
 
       RETURN
         e.id AS id,
         e.name AS name,
+
         [
           skill IN employeeSkills
           WHERE skill IS NOT NULL
           | skill.name
         ] AS skills,
+
         [
           skill IN matchedSkills
           | skill.name
         ] AS matchedSkills,
+
         [
           requiredSkill IN requiredSkills
           WHERE NOT any(
             employeeSkill IN employeeSkills
             WHERE
               employeeSkill IS NOT NULL
+              AND requiredSkill IS NOT NULL
               AND toLower(employeeSkill.name) =
                   toLower(requiredSkill.name)
           )
           | requiredSkill.name
         ] AS missingSkills,
+
         matchPercentage AS matchPercentage,
         assigned AS assigned
 
@@ -111,7 +131,7 @@ export async function GET(request, { params }) {
         name
       `,
       {
-        id: projectId,
+        projectId,
       }
     );
 
@@ -119,14 +139,11 @@ export async function GET(request, { params }) {
       id: String(record.get("id") || ""),
       name: String(record.get("name") || ""),
       skills: record.get("skills") || [],
-      matchedSkills:
-        record.get("matchedSkills") || [],
-      missingSkills:
-        record.get("missingSkills") || [],
+      matchedSkills: record.get("matchedSkills") || [],
+      missingSkills: record.get("missingSkills") || [],
       matchPercentage:
         Number(record.get("matchPercentage")) || 0,
-      assigned:
-        record.get("assigned") === true,
+      assigned: record.get("assigned") === true,
     }));
 
     return Response.json({

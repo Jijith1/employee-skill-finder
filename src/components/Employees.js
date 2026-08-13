@@ -2,17 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Plus,
-  Search,
   Users,
-  X,
   Trash2,
   Pencil,
-  Loader2,
 } from "lucide-react";
 import { toast } from "react-toastify";
+
 import useEmployees from "@/hooks/useEmployees";
+
 import ConfirmModal from "@/components/shared/ConfirmModal";
+import EntityFormModal from "@/components/shared/EntityFormModal";
+import EntityToolbar from "@/components/shared/EntityToolbar";
+import EntityList from "@/components/shared/EntityList";
+import EntityDetail from "@/components/shared/EntityDetail";
 
 const normalizeSkills = (skills) => {
   const items = Array.isArray(skills)
@@ -37,20 +39,6 @@ const normalizeSkills = (skills) => {
 
   return result;
 };
-
-const Skeleton = () => (
-  <div className="space-y-2">
-    {Array.from({ length: 6 }).map((_, index) => (
-      <div
-        key={index}
-        className="animate-pulse rounded-lg border p-4"
-      >
-        <div className="h-4 w-32 rounded bg-muted" />
-        <div className="mt-2 h-3 w-20 rounded bg-muted" />
-      </div>
-    ))}
-  </div>
-);
 
 export default function Employees() {
   const {
@@ -186,6 +174,10 @@ export default function Employees() {
       return;
     }
 
+    if (!employee) {
+      return;
+    }
+
     setEditingEmployee(employee);
     setName(employee.name || "");
     setSkills(
@@ -203,14 +195,6 @@ export default function Employees() {
     setEditingEmployee(null);
     setName("");
     setSkills("");
-  };
-
-  const handleBackdropClick = (event) => {
-    if (event.target !== event.currentTarget) {
-      return;
-    }
-
-    closeForm();
   };
 
   const saveEmployee = async (event) => {
@@ -371,247 +355,161 @@ export default function Employees() {
 
   return (
     <div className="p-6 lg:p-8">
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Employees
-          </h1>
-
-          <p className="mt-1 text-sm text-muted-foreground">
-            Manage employees and their skills.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setConfirmClearAll(true)}
-            disabled={
-              clearing ||
-              saving ||
-              Boolean(deletingId) ||
-              loading ||
-              !employees.length
-            }
-            className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-4 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400"
-          >
-            {clearing ? (
-              <Loader2
-                size={17}
-                className="animate-spin"
-              />
-            ) : (
-              <Trash2 size={17} />
-            )}
-
-            {clearing
-              ? "Clearing..."
-              : "Clear All"}
-          </button>
-
-          <button
-            type="button"
-            onClick={openAddForm}
-            disabled={
-              saving ||
-              Boolean(deletingId) ||
-              clearing
-            }
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={17} />
-            Add Employee
-          </button>
-        </div>
-      </div>
+      <EntityToolbar
+        title="Employees"
+        description="Manage employees and their skills."
+        onAdd={openAddForm}
+        onClear={() => setConfirmClearAll(true)}
+        addLabel="Add Employee"
+        clearLabel="Clear All"
+        clearing={clearing}
+        disabled={
+          saving ||
+          Boolean(deletingId) ||
+          loading
+        }
+        canClear={employees.length > 0}
+      />
 
       <div className="grid h-[650px] grid-cols-1 overflow-hidden rounded-xl border bg-card lg:grid-cols-[360px_1fr]">
-        <section className="flex min-h-0 flex-col border-b lg:border-b-0 lg:border-r">
-          <div className="border-b p-4">
-            <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
-              <Search
-                size={16}
-                className="text-muted-foreground"
-              />
+        <EntityList
+          title="Employees"
+          count={employees.length}
+          countLabel="employees"
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search employees..."
+          onAdd={openAddForm}
+          addLabel="Add Employee"
+          loading={loading}
+          loadingMore={loadingMore}
+          hasMore={hasMore}
+          onScroll={handleScroll}
+          empty={filteredEmployees.length === 0}
+          emptyIcon={Users}
+          emptyTitle={
+            search
+              ? "No employees found"
+              : "No employees yet"
+          }
+          emptyActionLabel={
+            !search
+              ? "Add your first employee"
+              : undefined
+          }
+          onEmptyAction={
+            !search
+              ? openAddForm
+              : undefined
+          }
+          disabled={
+            saving ||
+            Boolean(deletingId) ||
+            clearing
+          }
+        >
+          <div className="space-y-2">
+            {filteredEmployees.map((employee) => {
+              const employeeSkills =
+                normalizeSkills(
+                  employee.skills
+                );
 
-              <input
-                value={search}
-                onChange={(event) =>
-                  setSearch(event.target.value)
-                }
-                placeholder="Search employees..."
-                className="w-full bg-transparent text-sm outline-none"
-              />
-            </div>
-          </div>
+              const isSelected =
+                String(selectedEmployeeId) ===
+                String(employee.id);
 
-          <div
-            onScroll={handleScroll}
-            className="min-h-0 flex-1 overflow-y-auto p-3"
-          >
-            {loading ? (
-              <Skeleton />
-            ) : filteredEmployees.length === 0 ? (
-              <div className="flex min-h-48 flex-col items-center justify-center text-center">
-                <Users
-                  size={26}
-                  className="mb-3 text-muted-foreground"
-                />
+              const isDeleting =
+                String(deletingId) ===
+                String(employee.id);
 
-                <p className="text-sm font-medium">
-                  {search
-                    ? "No employees found"
-                    : "No employees yet"}
-                </p>
-
-                {!search && (
+              return (
+                <div
+                  key={employee.id}
+                  className={`flex items-center justify-between rounded-lg border p-4 transition ${
+                    isSelected
+                      ? "border-primary bg-primary/10"
+                      : "hover:bg-muted"
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={openAddForm}
+                    onClick={() =>
+                      setSelectedEmployeeId(
+                        employee.id
+                      )
+                    }
                     disabled={
-                      saving || clearing
+                      saving ||
+                      Boolean(deletingId) ||
+                      clearing
                     }
-                    className="mt-3 text-sm text-primary hover:underline disabled:opacity-50"
+                    className="min-w-0 flex-1 text-left disabled:cursor-not-allowed"
                   >
-                    Add your first employee
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  {filteredEmployees.map(
-                    (employee) => {
-                      const employeeSkills =
-                        normalizeSkills(
-                          employee.skills
-                        );
+                    <h3 className="truncate font-medium">
+                      {employee.name}
+                    </h3>
 
-                      const isSelected =
-                        String(
-                          selectedEmployeeId
-                        ) ===
-                        String(employee.id);
-
-                      const isDeleting =
-                        String(deletingId) ===
-                        String(employee.id);
-
-                      return (
-                        <div
-                          key={employee.id}
-                          className={`flex items-center justify-between rounded-lg border p-4 transition ${
-                            isSelected
-                              ? "border-primary bg-primary/10"
-                              : "hover:bg-muted"
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedEmployeeId(
-                                employee.id
-                              )
-                            }
-                            disabled={
-                              saving ||
-                              Boolean(
-                                deletingId
-                              ) ||
-                              clearing
-                            }
-                            className="min-w-0 flex-1 text-left disabled:cursor-not-allowed"
-                          >
-                            <h3 className="truncate font-medium">
-                              {employee.name}
-                            </h3>
-
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              {
-                                employeeSkills.length
-                              }{" "}
-                              {employeeSkills.length ===
-                              1
-                                ? "skill"
-                                : "skills"}
-                            </p>
-                          </button>
-
-                          <div className="ml-3 flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openEditForm(
-                                  employee
-                                )
-                              }
-                              disabled={
-                                saving ||
-                                Boolean(
-                                  deletingId
-                                ) ||
-                                clearing
-                              }
-                              className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                              aria-label={`Edit ${employee.name}`}
-                            >
-                              <Pencil size={15} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDelete(
-                                  employee
-                                )
-                              }
-                              disabled={
-                                saving ||
-                                Boolean(
-                                  deletingId
-                                ) ||
-                                clearing
-                              }
-                              className="rounded-md p-1.5 text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
-                              aria-label={`Delete ${employee.name}`}
-                            >
-                              {isDeleting ? (
-                                <Loader2
-                                  size={15}
-                                  className="animate-spin"
-                                />
-                              ) : (
-                                <Trash2
-                                  size={15}
-                                />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    }
-                  )}
-                </div>
-
-                {loadingMore && (
-                  <div className="mt-2">
-                    <Skeleton />
-                  </div>
-                )}
-
-                {!hasMore &&
-                  employees.length > 0 && (
-                    <p className="py-4 text-center text-xs text-muted-foreground">
-                      All employees loaded
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {employeeSkills.length}{" "}
+                      {employeeSkills.length === 1
+                        ? "skill"
+                        : "skills"}
                     </p>
-                  )}
-              </>
-            )}
-          </div>
-        </section>
+                  </button>
 
-        <section className="min-h-0 overflow-y-auto p-6">
-          {selectedEmployee ? (
+                  <div className="ml-3 flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openEditForm(employee)
+                      }
+                      disabled={
+                        saving ||
+                        Boolean(deletingId) ||
+                        clearing
+                      }
+                      className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label={`Edit ${employee.name}`}
+                    >
+                      <Pencil size={15} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete(employee)
+                      }
+                      disabled={
+                        saving ||
+                        Boolean(deletingId) ||
+                        clearing
+                      }
+                      className="rounded-md p-1.5 text-muted-foreground transition hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+                      aria-label={`Delete ${employee.name}`}
+                    >
+                      <Trash2
+                        size={15}
+                        className={
+                          isDeleting
+                            ? "animate-pulse"
+                            : ""
+                        }
+                      />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </EntityList>
+
+        <EntityDetail
+          empty={!selectedEmployee}
+          emptyIcon={Users}
+          emptyTitle="No employee selected"
+        >
+          {selectedEmployee && (
             <>
               <div className="mb-8 flex items-start justify-between gap-4">
                 <div>
@@ -682,128 +580,31 @@ export default function Employees() {
                 </div>
               </div>
             </>
-          ) : (
-            <div className="flex h-full min-h-[500px] items-center justify-center text-center text-muted-foreground">
-              <div>
-                <Users
-                  size={32}
-                  className="mx-auto mb-3"
-                />
-
-                <p className="text-sm">
-                  No employee selected
-                </p>
-              </div>
-            </div>
           )}
-        </section>
+        </EntityDetail>
       </div>
 
-      {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onMouseDown={handleBackdropClick}
-        >
-          <div
-            className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl"
-            onMouseDown={(event) =>
-              event.stopPropagation()
-            }
-          >
-            <div className="mb-6 flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  {editingEmployee
-                    ? "Edit Employee"
-                    : "Add Employee"}
-                </h2>
-
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {editingEmployee
-                    ? "Update employee name and skills."
-                    : "Add an employee with at least one skill."}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={closeForm}
-                disabled={saving}
-                className="rounded-lg p-2 transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={saveEmployee}
-              className="space-y-4"
-            >
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Employee name
-                </label>
-
-                <input
-                  value={name}
-                  onChange={(event) =>
-                    setName(event.target.value)
-                  }
-                  disabled={saving}
-                  autoFocus
-                  placeholder="Employee name"
-                  className="w-full rounded-lg border bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Skills
-                </label>
-
-                <input
-                  value={skills}
-                  onChange={(event) =>
-                    setSkills(event.target.value)
-                  }
-                  disabled={saving}
-                  placeholder="React, Node.js, Docker"
-                  className="w-full rounded-lg border bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary disabled:cursor-not-allowed disabled:opacity-60"
-                />
-
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Separate skills with commas. At
-                  least one skill is required.
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? (
-                  <>
-                    <Loader2
-                      size={16}
-                      className="animate-spin"
-                    />
-
-                    {editingEmployee
-                      ? "Saving..."
-                      : "Adding..."}
-                  </>
-                ) : editingEmployee ? (
-                  "Save Changes"
-                ) : (
-                  "Add Employee"
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <EntityFormModal
+        open={showForm}
+        editing={editingEmployee}
+        name={name}
+        skills={skills}
+        setName={setName}
+        setSkills={setSkills}
+        saving={saving}
+        onClose={closeForm}
+        onSubmit={saveEmployee}
+        titleAdd="Add Employee"
+        titleEdit="Edit Employee"
+        descriptionAdd="Add an employee with at least one skill."
+        descriptionEdit="Update employee name and skills."
+        nameLabel="Employee name"
+        skillsLabel="Skills"
+        namePlaceholder="Employee name"
+        skillsPlaceholder="React, Node.js, Docker"
+        submitAddText="Add Employee"
+        submitEditText="Save Changes"
+      />
 
       <ConfirmModal
         open={Boolean(confirmDelete)}
